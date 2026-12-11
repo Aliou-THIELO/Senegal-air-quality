@@ -9,6 +9,8 @@ description = "Collection, quality control and short-term forecasting of PM2.5 f
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.6",
+    "pandas>=2.2",
+    "pyarrow>=15",
 ]
 
 [project.optional-dependencies]
