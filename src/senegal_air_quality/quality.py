@@ -43,3 +43,19 @@ def apply_quality_rules(df: pd.DataFrame) -> pd.DataFrame:
     if has_time:
         result["pm25_filled"] = result.groupby("station")["pm25_clean"].transform(_fill_short_gaps)
     return result
+
+
+def quality_report(df: pd.DataFrame) -> pd.DataFrame:
+    """Count, per station, what the quality rules did. Input: apply_quality_rules output."""
+    flags = pd.DataFrame(
+        {
+            "station": df["station"],
+            "hours": 1,
+            "measured": df["pm25"].notna(),
+            "zeros": df["pm25"].eq(0),
+            "above_max": df["pm25"].gt(MAX_PM25),
+            "filled": df["pm25_clean"].isna() & df["pm25_filled"].notna(),
+            "still_missing": df["pm25_filled"].isna(),
+        }
+    )
+    return flags.groupby("station").sum().astype(int)

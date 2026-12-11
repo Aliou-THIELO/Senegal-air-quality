@@ -2,7 +2,7 @@ import math
 
 import pandas as pd
 
-from senegal_air_quality.quality import apply_quality_rules
+from senegal_air_quality.quality import apply_quality_rules, quality_report
 
 
 def test_values_above_500_are_masked_but_raw_is_kept():
@@ -62,3 +62,28 @@ def test_missing_hour_rows_are_added_then_short_gaps_filled():
     assert result["datetime_utc"].diff().dropna().eq(pd.Timedelta("1h")).all()
     assert math.isnan(result["pm25"].iloc[2])
     assert result["pm25_filled"].tolist() == [10.0, 11.0, 11.0, 11.0, 20.0]
+
+
+def test_quality_report_counts_per_station():
+
+    nan = float("nan")
+    df = pd.concat(
+        [
+            _station("A", [10.0, 0.0, 600.0, 12.0, nan, nan, nan, nan, 9.0]),
+            _station("B", [5.0, 6.0]),
+        ],
+        ignore_index=True,
+    )
+
+    report = quality_report(apply_quality_rules(df))
+
+    assert report.loc["A"].to_dict() == {
+        "hours": 9,
+        "measured": 5,
+        "zeros": 1,
+        "above_max": 1,
+        "filled": 2,
+        "still_missing": 4,
+    }
+    assert report.loc["B", "measured"] == 2
+    assert report.loc["B", "still_missing"] == 0
