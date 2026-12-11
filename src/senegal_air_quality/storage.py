@@ -1,4 +1,5 @@
 """Read and write tables as Parquet files under one configurable root."""
+
 from pathlib import Path
 
 import pandas as pd
