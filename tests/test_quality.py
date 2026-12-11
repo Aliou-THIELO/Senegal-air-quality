@@ -48,3 +48,17 @@ def test_short_gaps_filled_from_past_long_gaps_left_and_no_cross_station_leak():
     assert filled["B"][1] == 5.0
     assert all(math.isnan(v) for v in filled["B"][2:6])
     assert filled["B"][6] == 7.0
+
+
+def test_missing_hour_rows_are_added_then_short_gaps_filled():
+    hours = pd.to_datetime(
+        ["2026-12-01T00:00Z", "2026-12-01T01:00Z", "2026-12-01T04:00Z"], utc=True
+    )
+    df = pd.DataFrame({"station": "A", "datetime_utc": hours, "pm25": [10.0, 11.0, 20.0]})
+
+    result = apply_quality_rules(df)
+
+    assert len(result) == 5
+    assert result["datetime_utc"].diff().dropna().eq(pd.Timedelta("1h")).all()
+    assert math.isnan(result["pm25"].iloc[2])
+    assert result["pm25_filled"].tolist() == [10.0, 11.0, 11.0, 11.0, 20.0]

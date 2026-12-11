@@ -6,6 +6,16 @@ MAX_PM25 = 500.0
 MAX_GAP_HOURS = 3
 
 
+def _complete_hourly_grid(df: pd.DataFrame) -> pd.DataFrame:
+    """Add missing hours per station as rows with empty values."""
+    parts = []
+    for station, group in df.groupby("station", sort=True):
+        hourly = group.set_index("datetime_utc").sort_index().asfreq("h")
+        hourly["station"] = station
+        parts.append(hourly.reset_index())
+    return pd.concat(parts, ignore_index=True)
+
+
 def _fill_short_gaps(values: pd.Series, max_gap: int = MAX_GAP_HOURS) -> pd.Series:
     """Forward-fill runs of missing values only if the run is <= max_gap long."""
     missing = values.isna()
@@ -17,16 +27,19 @@ def _fill_short_gaps(values: pd.Series, max_gap: int = MAX_GAP_HOURS) -> pd.Seri
 def apply_quality_rules(df: pd.DataFrame) -> pd.DataFrame:
     """Return a copy of df with `pm25_clean` and `pm25_filled` next to raw `pm25`.
 
+    If station and datetime_utc are present, missing hours are first added
+    per station, so that gaps are visible.
     pm25_clean: values above MAX_PM25 and exact zeros are masked.
     pm25_filled: pm25_clean with gaps of at most MAX_GAP_HOURS filled from
-    past values only, per station (rows are assumed hourly and complete).
+    past values only, per station.
     """
-    result = df.copy()
+    has_time = {"station", "datetime_utc"}.issubset(df.columns)
+    result = _complete_hourly_grid(df) if has_time else df.copy()
+
     pm25 = result["pm25"]
     keep = (pm25 <= MAX_PM25) & (pm25 != 0)
     result["pm25_clean"] = pm25.where(keep)
 
-    if {"station", "datetime_utc"}.issubset(result.columns):
-        ordered = result.sort_values(["station", "datetime_utc"])
-        result["pm25_filled"] = ordered.groupby("station")["pm25_clean"].transform(_fill_short_gaps)
+    if has_time:
+        result["pm25_filled"] = result.groupby("station")["pm25_clean"].transform(_fill_short_gaps)
     return result
