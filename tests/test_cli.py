@@ -1,10 +1,11 @@
 from datetime import UTC, datetime
 
 import httpx
+import pandas as pd
 
-from senegal_air_quality.cli import ingest_all, main
+from senegal_air_quality.cli import ingest_all, main, print_stale
 from senegal_air_quality.openaq_client import make_client
-from senegal_air_quality.storage import read_table
+from senegal_air_quality.storage import read_table, write_table
 
 
 def test_one_failing_station_does_not_stop_the_others(tmp_path, capsys):
@@ -34,3 +35,16 @@ def test_missing_api_key_stops_with_a_clear_message(tmp_path, monkeypatch, capsy
     assert main([]) == 2
 
     assert "OPENAQ_API_KEY" in capsys.readouterr().err
+
+
+def test_stale_stations_are_printed(tmp_path, capsys):
+    print_stale(tmp_path, {"A": 1}, datetime(2026, 12, 23, tzinfo=UTC))
+    assert "no measure stored yet" in capsys.readouterr().out
+
+    row = {"station": "A", "datetime_utc": datetime(2026, 12, 1, tzinfo=UTC)}
+    write_table(pd.DataFrame([row]), tmp_path, "measures")
+    print_stale(tmp_path, {"A": 1, "B": 2}, datetime(2026, 12, 23, tzinfo=UTC))
+
+    output = capsys.readouterr().out
+    assert "STALE A: last valid hour 2026-12-01" in output
+    assert "STALE B: last valid hour never" in output
