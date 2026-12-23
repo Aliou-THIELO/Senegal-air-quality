@@ -34,6 +34,7 @@ def fetch_hours(client: httpx.Client, sensor_id: int, start: datetime, end: date
             "page": page,
         }
         response = client.get(f"/sensors/{sensor_id}/hours", params=params)
+        response.raise_for_status()
         results = response.json()["results"]
         rows.extend(results)
         if len(results) < PAGE_SIZE:

@@ -50,3 +50,19 @@ def test_fetch_hours_reads_every_page(total, expected_pages):
     assert len(rows) == total
     assert [row["value"] for row in rows] == list(range(total))
     assert pages == expected_pages
+
+
+@pytest.mark.parametrize("status", [401, 404])
+def test_permanent_error_is_raised_without_retry(status):
+    calls = []
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(status, json={"detail": "refused"})
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    with pytest.raises(httpx.HTTPStatusError, match=str(status)):
+        fetch_hours(client, sensor_id=42, start=START, end=END)
+
+    assert len(calls) == 1
