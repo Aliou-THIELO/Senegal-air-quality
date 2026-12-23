@@ -23,9 +23,15 @@ def make_client(api_key: str, transport: httpx.BaseTransport | None = None) -> h
 
 
 def _get_with_retry(client: httpx.Client, url: str, params: dict) -> httpx.Response:
-    """Retry temporary errors (429, 5xx) after a wait; raise any other error at once."""
+    """Retry temporary errors (network, 429, 5xx) after a wait; raise any other error at once."""
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        response = client.get(url, params=params)
+        try:
+            response = client.get(url, params=params)
+        except httpx.TransportError:
+            if attempt == MAX_ATTEMPTS:
+                raise
+            time.sleep(2 ** (attempt - 1))
+            continue
         rate_limited = response.status_code == 429
         temporary = rate_limited or response.status_code >= 500
         if not temporary or attempt == MAX_ATTEMPTS:

@@ -101,3 +101,33 @@ def test_retries_stop_after_four_attempts(monkeypatch):
         fetch_hours(client, sensor_id=42, start=START, end=END)
 
     assert len(calls) == 4
+
+
+def test_network_error_is_retried(monkeypatch):
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        if not waits:
+            raise httpx.ConnectError("network down")
+        return httpx.Response(200, json={"results": [{"value": 12.5}]})
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    assert fetch_hours(client, sensor_id=42, start=START, end=END) == [{"value": 12.5}]
+    assert waits == [1]
+
+
+def test_network_error_is_raised_after_four_attempts(monkeypatch):
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network down")
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    with pytest.raises(httpx.ConnectError):
+        fetch_hours(client, sensor_id=42, start=START, end=END)
+
+    assert waits == [1, 2, 4]
