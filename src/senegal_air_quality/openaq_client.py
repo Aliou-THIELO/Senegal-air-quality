@@ -1,5 +1,6 @@
 """Read hourly PM2.5 values from the OpenAQ v3 API. No validation is done here."""
 
+import time
 from datetime import datetime
 
 import httpx
@@ -7,6 +8,8 @@ import httpx
 BASE_URL = "https://api.openaq.org/v3"
 PAGE_SIZE = 1000
 TIMEOUT_SECONDS = 30.0
+MAX_ATTEMPTS = 4
+RATE_LIMIT_WAIT_SECONDS = 60
 
 
 def make_client(api_key: str, transport: httpx.BaseTransport | None = None) -> httpx.Client:
@@ -17,6 +20,19 @@ def make_client(api_key: str, transport: httpx.BaseTransport | None = None) -> h
         timeout=TIMEOUT_SECONDS,
         transport=transport,
     )
+
+
+def _get_with_retry(client: httpx.Client, url: str, params: dict) -> httpx.Response:
+    """Retry temporary errors (429, 5xx) after a wait; raise any other error at once."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        response = client.get(url, params=params)
+        rate_limited = response.status_code == 429
+        temporary = rate_limited or response.status_code >= 500
+        if not temporary or attempt == MAX_ATTEMPTS:
+            break
+        time.sleep(RATE_LIMIT_WAIT_SECONDS if rate_limited else 2 ** (attempt - 1))
+    response.raise_for_status()
+    return response
 
 
 def fetch_hours(client: httpx.Client, sensor_id: int, start: datetime, end: datetime) -> list[dict]:
@@ -33,8 +49,7 @@ def fetch_hours(client: httpx.Client, sensor_id: int, start: datetime, end: date
             "limit": PAGE_SIZE,
             "page": page,
         }
-        response = client.get(f"/sensors/{sensor_id}/hours", params=params)
-        response.raise_for_status()
+        response = _get_with_retry(client, f"/sensors/{sensor_id}/hours", params)
         results = response.json()["results"]
         rows.extend(results)
         if len(results) < PAGE_SIZE:

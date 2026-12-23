@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 
 import httpx
@@ -66,3 +67,37 @@ def test_permanent_error_is_raised_without_retry(status):
         fetch_hours(client, sensor_id=42, start=START, end=END)
 
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected_waits"),
+    [([503, 503, 200], [1, 2]), ([429, 200], [60])],
+)
+def test_temporary_error_is_retried_after_a_wait(monkeypatch, statuses, expected_waits):
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    replies = iter(statuses)
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(next(replies), json={"results": [{"value": 12.5}]})
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    assert fetch_hours(client, sensor_id=42, start=START, end=END) == [{"value": 12.5}]
+    assert waits == expected_waits
+
+
+def test_retries_stop_after_four_attempts(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    calls = []
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(503)
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    with pytest.raises(httpx.HTTPStatusError, match="503"):
+        fetch_hours(client, sensor_id=42, start=START, end=END)
+
+    assert len(calls) == 4
