@@ -61,19 +61,20 @@ def test_merge_keeps_the_newest_value_for_the_same_hour():
     assert result["pm25"].tolist() == [10.0, 99.0, 12.0]
 
 
-def test_resume_start_is_the_last_stored_hour_of_that_station():
+def test_resume_start_goes_back_48_hours_but_not_before_first_run():
     first_run = datetime(2025, 12, 1, tzinfo=UTC)
     stored = merge_measures(
         None, [_measure(0, 10.0), _measure(5, 11.0), _measure(9, 7.0, station="B")]
     )
 
-    assert resume_start(stored, "A", first_run) == datetime(2026, 12, 22, 5, tzinfo=UTC)
+    assert resume_start(stored, "A", first_run) == datetime(2026, 12, 20, 5, tzinfo=UTC)
+    assert resume_start(stored, "A", datetime(2026, 12, 21, tzinfo=UTC)).day == 21
     assert resume_start(stored, "C", first_run) == first_run
     assert resume_start(None, "A", first_run) == first_run
 
 
-def test_ingesting_twice_resumes_and_creates_no_duplicates(tmp_path):
-    api_values = {0: 10.0, 1: 11.0, 2: None}
+def test_second_run_adds_new_and_late_hours_without_duplicates(tmp_path):
+    api_values = {0: 10.0, 2: 12.0, 3: None}
     asked_from = []
 
     def fake_api(request: httpx.Request) -> httpx.Response:
@@ -91,13 +92,14 @@ def test_ingesting_twice_resumes_and_creates_no_duplicates(tmp_path):
     end = datetime(2026, 12, 23, tzinfo=UTC)
 
     counts = ingest_station(client, tmp_path, "A", 42, first_run, end)
-    api_values[3] = 13.0
+    api_values[1] = 11.0  # published late
+    api_values[4] = 14.0  # new hour
     ingest_station(client, tmp_path, "A", 42, first_run, end)
 
     assert counts == {"received": 3, "valid": 2, "rejected": 1}
-    assert asked_from == [0, 1]
+    assert asked_from == [0, 0]
     measures = read_table(tmp_path, "measures")
-    assert measures["datetime_utc"].dt.hour.tolist() == [0, 1, 3]
+    assert measures["datetime_utc"].dt.hour.tolist() == [0, 1, 2, 4]
     rejects = read_table(tmp_path, "rejects")
     assert len(rejects) == 1
     assert "pm25" in rejects["reason"].iloc[0]
