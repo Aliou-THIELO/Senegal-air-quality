@@ -1,8 +1,17 @@
 """Turn raw OpenAQ rows into validated measures. Invalid rows are kept with a reason."""
 
+import pandas as pd
 from pydantic import ValidationError
 
 from senegal_air_quality.schemas import HourlyMeasure
+
+KEY = ["station", "datetime_utc"]
+COLUMN_TYPES = {
+    "station": "str",
+    "sensor_id": "int64",
+    "datetime_utc": "datetime64[us, UTC]",
+    "pm25": "float64",
+}
 
 
 def _period_start(raw: dict) -> str | None:
@@ -31,3 +40,12 @@ def split_valid(
         else:
             valid.append(measure)
     return valid, rejects
+
+
+def merge_measures(existing: pd.DataFrame | None, new: list[HourlyMeasure]) -> pd.DataFrame:
+    """Add new measures to the stored ones: one row per station and hour, newest value wins."""
+    rows = [measure.model_dump() for measure in new]
+    merged = pd.DataFrame(rows, columns=list(COLUMN_TYPES)).astype(COLUMN_TYPES)
+    if existing is not None:
+        merged = pd.concat([existing, merged], ignore_index=True)
+    return merged.drop_duplicates(KEY, keep="last").sort_values(KEY, ignore_index=True)

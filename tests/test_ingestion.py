@@ -1,6 +1,9 @@
 from datetime import UTC, datetime
 
-from senegal_air_quality.ingestion import split_valid
+import pandas as pd
+
+from senegal_air_quality.ingestion import merge_measures, split_valid
+from senegal_air_quality.schemas import HourlyMeasure
 
 
 def _row(start, value):
@@ -24,3 +27,27 @@ def test_split_valid_keeps_good_rows_and_explains_rejects():
     assert "pm25" in rejects[0]["reason"]
     assert "pm25" in rejects[1]["reason"]
     assert "datetime_utc" in rejects[2]["reason"]
+
+
+def _measure(hour, pm25, station="A"):
+    when = datetime(2026, 12, 22, hour, tzinfo=UTC)
+    return HourlyMeasure(station=station, sensor_id=42, datetime_utc=when, pm25=pm25)
+
+
+def test_merging_the_same_measures_twice_changes_nothing():
+    measures = [_measure(0, 10.0), _measure(1, 11.0), _measure(0, 7.0, station="B")]
+
+    once = merge_measures(None, measures)
+    twice = merge_measures(once, measures)
+
+    assert len(once) == 3
+    pd.testing.assert_frame_equal(twice, once)
+
+
+def test_merge_keeps_the_newest_value_for_the_same_hour():
+    stored = merge_measures(None, [_measure(0, 10.0), _measure(1, 11.0)])
+
+    result = merge_measures(stored, [_measure(2, 12.0), _measure(1, 99.0)])
+
+    assert result["datetime_utc"].dt.hour.tolist() == [0, 1, 2]
+    assert result["pm25"].tolist() == [10.0, 99.0, 12.0]
