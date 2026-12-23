@@ -9,9 +9,11 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
+from senegal_air_quality.freshness import stale_stations
 from senegal_air_quality.ingestion import ingest_station
 from senegal_air_quality.openaq_client import make_client
 from senegal_air_quality.stations import STATIONS
+from senegal_air_quality.storage import read_table
 
 
 def _utc_date(text: str) -> datetime:
@@ -39,6 +41,17 @@ def ingest_all(
     return failed
 
 
+def print_stale(root: str | Path, stations: dict[str, int], now: datetime) -> None:
+    """Warn about stations without a recent valid measure."""
+    try:
+        measures = read_table(root, "measures")
+    except FileNotFoundError:
+        print("STALE: no measure stored yet")
+        return
+    for station, last in stale_stations(measures, stations, now).items():
+        print(f"STALE {station}: last valid hour {last or 'never'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Return 0 if every station succeeded, 1 if one failed, 2 if the API key is missing."""
     load_dotenv(".env")
@@ -56,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     with make_client(api_key) as client:
         failed = ingest_all(client, args.root, STATIONS, args.start, end)
+    print_stale(args.root, STATIONS, end)
     return 1 if failed else 0
 
 
