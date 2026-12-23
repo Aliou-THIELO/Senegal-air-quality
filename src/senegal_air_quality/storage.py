@@ -10,11 +10,19 @@ def _table_path(root: str | Path, name: str) -> str:
 
 
 def write_table(df: pd.DataFrame, root: str | Path, name: str) -> str:
-    """Write df to <root>/<name>.parquet and return the path."""
-    if "://" not in str(root):
-        Path(root).mkdir(parents=True, exist_ok=True)
+    """Write df to <root>/<name>.parquet and return the path.
+
+    Local files are written next to the target, then renamed, so that a failed
+    write never damages the previous table.
+    """
     path = _table_path(root, name)
-    df.to_parquet(path, engine="pyarrow", index=False)
+    if "://" in str(root):
+        df.to_parquet(path, engine="pyarrow", index=False)
+        return path
+    Path(root).mkdir(parents=True, exist_ok=True)
+    temporary = f"{path}.tmp"
+    df.to_parquet(temporary, engine="pyarrow", index=False)
+    Path(temporary).replace(path)
     return path
 
 
