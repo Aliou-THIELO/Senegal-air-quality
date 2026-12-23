@@ -1,5 +1,7 @@
 """Turn raw OpenAQ rows into validated measures. Invalid rows are kept with a reason."""
 
+from datetime import datetime
+
 import pandas as pd
 from pydantic import ValidationError
 
@@ -49,3 +51,11 @@ def merge_measures(existing: pd.DataFrame | None, new: list[HourlyMeasure]) -> p
     if existing is not None:
         merged = pd.concat([existing, merged], ignore_index=True)
     return merged.drop_duplicates(KEY, keep="last").sort_values(KEY, ignore_index=True)
+
+
+def resume_start(existing: pd.DataFrame | None, station: str, first_run: datetime) -> datetime:
+    """Return the last stored hour of the station, or first_run if nothing is stored yet."""
+    if existing is None:
+        return first_run
+    last = existing.loc[existing["station"] == station, "datetime_utc"].max()
+    return first_run if pd.isna(last) else last.to_pydatetime()

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from senegal_air_quality.ingestion import merge_measures, split_valid
+from senegal_air_quality.ingestion import merge_measures, resume_start, split_valid
 from senegal_air_quality.schemas import HourlyMeasure
 
 
@@ -51,3 +51,14 @@ def test_merge_keeps_the_newest_value_for_the_same_hour():
 
     assert result["datetime_utc"].dt.hour.tolist() == [0, 1, 2]
     assert result["pm25"].tolist() == [10.0, 99.0, 12.0]
+
+
+def test_resume_start_is_the_last_stored_hour_of_that_station():
+    first_run = datetime(2025, 12, 1, tzinfo=UTC)
+    stored = merge_measures(
+        None, [_measure(0, 10.0), _measure(5, 11.0), _measure(9, 7.0, station="B")]
+    )
+
+    assert resume_start(stored, "A", first_run) == datetime(2026, 12, 22, 5, tzinfo=UTC)
+    assert resume_start(stored, "C", first_run) == first_run
+    assert resume_start(None, "A", first_run) == first_run
