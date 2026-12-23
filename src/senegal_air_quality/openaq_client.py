@@ -20,11 +20,22 @@ def make_client(api_key: str, transport: httpx.BaseTransport | None = None) -> h
 
 
 def fetch_hours(client: httpx.Client, sensor_id: int, start: datetime, end: datetime) -> list[dict]:
-    """Return the raw hourly results of one sensor, first page only for now."""
-    params = {
-        "datetime_from": start.isoformat(),
-        "datetime_to": end.isoformat(),
-        "limit": PAGE_SIZE,
-    }
-    response = client.get(f"/sensors/{sensor_id}/hours", params=params)
-    return response.json()["results"]
+    """Return all raw hourly results of one sensor, reading every page.
+
+    A page with fewer than PAGE_SIZE rows is the last one.
+    """
+    rows: list[dict] = []
+    page = 1
+    while True:
+        params = {
+            "datetime_from": start.isoformat(),
+            "datetime_to": end.isoformat(),
+            "limit": PAGE_SIZE,
+            "page": page,
+        }
+        response = client.get(f"/sensors/{sensor_id}/hours", params=params)
+        results = response.json()["results"]
+        rows.extend(results)
+        if len(results) < PAGE_SIZE:
+            return rows
+        page += 1

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 
 from senegal_air_quality.openaq_client import fetch_hours, make_client
 
@@ -26,3 +27,26 @@ def test_fetch_hours_sends_the_right_request_and_returns_results():
     assert sent.url.params["datetime_from"] == "2026-12-01T00:00:00+00:00"
     assert sent.url.params["datetime_to"] == "2026-12-02T00:00:00+00:00"
     assert sent.url.params["limit"] == "1000"
+
+
+@pytest.mark.parametrize(
+    ("total", "expected_pages"),
+    [(2500, [1, 2, 3]), (1000, [1, 2])],
+)
+def test_fetch_hours_reads_every_page(total, expected_pages):
+    pages = []
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        pages.append(page)
+        first = (page - 1) * 1000
+        values = range(first, min(first + 1000, total))
+        return httpx.Response(200, json={"results": [{"value": v} for v in values]})
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+
+    rows = fetch_hours(client, sensor_id=42, start=START, end=END)
+
+    assert len(rows) == total
+    assert [row["value"] for row in rows] == list(range(total))
+    assert pages == expected_pages
