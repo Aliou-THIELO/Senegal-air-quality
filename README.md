@@ -1,99 +1,82 @@
 # senegal-air-quality
 
-> *Résumé : collecte quotidienne, contrôle qualité et prévision du PM2.5 (1, 3 et 6 h)
-> à partir des capteurs bas coût OpenAQ au Sénégal. Projet en construction : seule la
-> mise en place (jalon 0) est terminée. Les hypothèses de départ viennent d'une
-> exploration préliminaire, décrite dans `docs/exploration.md`.*
+> *Résumé : collecte, contrôle qualité et prévision (1, 3 et 6 h) du PM2.5 à partir de
+> 7 capteurs bas coût OpenAQ au Sénégal. La collecte est terminée (v0.1) : elle est
+> validée, testée et peut être relancée sans créer de doublon. La prévision est la
+> prochaine étape.*
 
-Daily collection, quality control and short-term forecasting (1 h, 3 h, 6 h) of PM2.5
-from low-cost OpenAQ stations in Senegal.
+Collection, quality control and short-term forecasting (1 h, 3 h, 6 h) of PM2.5 from
+low-cost OpenAQ stations in Senegal.
 
-**Status:** under construction. Milestone 0 (project setup) is done.
+**Status:** ingestion and quality control are done (v0.1). Forecasting comes next.
 
-## Context
+## What works today
 
-Fine particulate matter (PM2.5) is a major air-pollution risk for health.
-The stations available through OpenAQ in Senegal are low-cost sensors (AirGradient).
-They are cheap and dense, but noisy: spikes, exact zeros and gaps are common.
+```mermaid
+flowchart LR
+    A[OpenAQ API] --> B[Client: pages, retries]
+    B --> C{Schema validation}
+    C -->|valid| D[(measures.parquet)]
+    C -->|invalid + reason| E[(rejects.parquet)]
+    D --> F[Quality rules and report]
+```
 
-## Problem
+- **Safe reruns:** one row per station and hour. Running twice creates no duplicate.
+- **Incremental:** each station restarts 48 hours before its last stored hour, to catch
+  values published late.
+- **Nothing is dropped silently:** invalid rows are stored with the reason.
+- **Raw values are never modified:** cleaned and filled values are in separate columns.
+- **Silent sensors are reported:** a `STALE` line is printed after 24 hours without a
+  valid measure.
 
-Can low-cost sensor data from Senegal be cleaned reliably enough to forecast PM2.5
-a few hours ahead, and does the forecast beat simple baselines?
+## Results of the first real run
 
-## Objectives
+History from November 2025 to 23 December 2026, 7 stations:
 
-- Build a reproducible ingestion pipeline for the OpenAQ API, run every morning
-- Apply and document explicit data-quality rules (spikes, zeros, short gaps)
-- Forecast PM2.5 at 1 h, 3 h and 6 h and compare against baselines
-- Package the pipeline with Docker Compose, then deploy it to the cloud
-- Expose the data and forecasts through an API and a BI dashboard
+- 63,942 rows received, 63,427 valid, 515 rejected (all null values)
+- No duplicate, and the same number of rows after an immediate second run
 
-## Planned stack
+Quality report on the stored data (last hour: 2026-12-23 13:00 UTC):
 
-| Tool | Role | Status |
-|---|---|---|
-| Python, pandas, Pydantic | Ingestion, validation, rejects zone | Planned |
-| Parquet | Storage (local, then S3) | Planned |
-| Docker, Docker Compose | Reproducible local run | Planned |
-| GitHub Actions | CI (lint, tests) | Planned (next step) |
-| dbt | Transformations and data tests | Planned |
-| Airflow | Orchestration, daily run | Planned |
-| MLflow | Experiment tracking, model registry | Planned |
-| FastAPI | Forecast API | Planned |
-| Power BI | Dashboard on the clean tables | Planned |
-| AWS | Cloud deployment, scheduled run | Planned |
-| Databricks | Portability test | Stretch goal, if time allows |
+| Station | Hours | Measured | Exact zeros | Above 500 | Filled | Usable |
+|---|---:|---:|---:|---:|---:|---:|
+| Hôpital de la paix de Ziguinchor | 9,793 | 9,580 | 8 | 6 | 39 | 98.1 % |
+| Thiès, Lycée Malick sy | 8,932 | 8,766 | 280 | 0 | 150 | 96.7 % |
+| Lycée Ahoune Sane de Bignona | 8,428 | 8,278 | 463 | 2 | 240 | 95.6 % |
+| Université Amadou Mahtar Mbow (UAM) | 9,577 | 9,040 | 51 | 28 | 61 | 94.2 % |
+| Hôpital Youssou Mbarguane de Rufisque | 8,931 | 8,889 | 717 | 0 | 47 | 92.0 % |
+| Cem Boucotte Sud de Ziguinchor | 9,793 | 9,342 | 638 | 4 | 71 | 89.6 % |
+| Lycée Djignabo de Ziguinchor | 9,793 | 9,537 | 2,540 | 0 | 31 | 71.8 % |
 
-## Data
+*Hours* counts from the first to the last valid measure of each station. *Usable* is the
+share of these hours with a value after cleaning and filling.
 
-- Source: OpenAQ API, 7 low-cost stations (Ziguinchor, Bignona, Thiès, Rufisque, UAM)
-- About one year of hourly history at the time of the exploration
-- Raw data is never committed (`data/` is git-ignored)
-- OpenAQ data licences must be checked before any redistribution
+What the data shows:
 
-## Approach
+- **Lycée Djignabo** returned only exact zeros in June and July 2026, while Hôpital de la
+  paix, less than 1 km away, had one zero over the same two months. This points to a
+  sensor fault.
+- **Bignona** has sent no PM2.5 since 27 October 2026, although its other sensors still
+  report. Its usable share stops at that date.
 
-- Quality control: mask extreme spikes, treat exact zeros as missing, fill only short
-  gaps (3 hours at most)
-- Model: gradient boosting (scikit-learn `HistGradientBoostingRegressor`), one model
-  per horizon
-- Evaluation (planned): strict temporal split, causal features only (no interpolation
-  using future values), baselines (persistence and hour-of-day profile), and checks on
-  stations unseen during training
+## Quality rules
 
-## Scheduling (planned)
+- Values above 500 µg/m³ are masked.
+- Exact zeros are treated as missing (suspected sensor faults).
+- Gaps of at most 3 hours are filled from past values only, never by interpolation, so
+  that no future information leaks into the forecast.
 
-The pipeline is meant to run once a day in the morning. Ingestion restarts from the
-last stored hour and is idempotent, so a missed run is recovered by the next one.
+## Run it
 
-## Roadmap
+You need Docker and an [OpenAQ API key](https://docs.openaq.org/using-the-api/api-key).
 
-- [x] Milestone 0: repository and tooling
-- [ ] Milestone 1: ingestion (validation, rejects zone, idempotent reruns)
-- [ ] Quality-control rules and a per-station report
-- [ ] Minimal end-to-end version (model vs baselines, simple API)
-- [ ] Daily scheduling, orchestration and transformations (Airflow, dbt)
-- [ ] Model tracking and monitoring (MLflow, drift detection)
-- [ ] BI dashboard (Power BI)
-- [ ] Deployment: local first, then AWS (Databricks only if time allows)
+```bash
+cp .env.example .env      # then put your key in .env
+docker compose run --rm ingest
+```
 
-Results will be published here once the evaluation is done with this repository's code.
-
-## Working assumptions and limits
-
-These come from a preliminary exploration, described in
-[docs/exploration.md](docs/exploration.md). This repository's code will re-check them.
-
-- Low-cost sensors, not validated against reference instruments
-- About one year of data: one dry season and one rainy season
-- 4 of the 7 selected stations are in the south; central Dakar is not covered
-  (to be confirmed with the station coordinates)
-- Exact zeros are treated as missing values (suspected sensor faults)
-- Station availability changes over time: one station sent very few measurements recently
-- OpenAQ station licences not yet verified
-
-## Development
+Data is written to `data/`, which is git-ignored. Exit code: 0 success, 1 at least one
+station failed, 2 missing API key.
 
 ## Development
 
@@ -101,11 +84,42 @@ These come from a preliminary exploration, described in
 python -m venv .venv
 source .venv/Scripts/activate   # Git Bash on Windows
 python -m pip install -e ".[dev]"
-ruff check .
-pytest -q
+python -m ruff check .
+python -m pytest -q
 ```
 
-## Conventions
+CI runs ruff and the tests on every push and pull request. The tests use a fake API: they
+need neither network nor key.
 
-Code, documentation and commit messages are in English. Commit messages follow
-Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
+## Limits
+
+- Low-cost sensors, not validated against reference instruments.
+- Outside Lycée Djignabo, exact zeros are concentrated in July and August. Some may be
+  real low values of the rainy season, so masking them could bias this period upward. Not
+  checked yet.
+- 4 of the 7 stations are in the south (3 in Ziguinchor within 1.5 km of each other).
+  Central Dakar is not covered.
+- About one year of data: one dry season and one rainy season.
+- The ingestion is started by hand: daily scheduling is not in place yet.
+
+## Roadmap
+
+- [x] Milestone 0: repository, tooling, CI
+- [x] Milestone 1: validated, rerunnable ingestion and quality report (`v0.1`)
+- [ ] Minimal end-to-end version: scikit-learn model against baselines, simple API (FastAPI)
+- [ ] Daily scheduling, orchestration and transformations (Airflow, dbt)
+- [ ] Model tracking and monitoring (MLflow, drift detection)
+- [ ] BI dashboard (Power BI)
+- [ ] AWS deployment (scheduled run, S3)
+
+The evaluation will use a strict temporal split, causal features only, and two baselines
+(persistence and hour-of-day profile). No forecast result is published before it is
+produced by this repository's code.
+
+## Data source
+
+Hourly PM2.5 from [OpenAQ](https://openaq.org), AirGradient sensors. The API reports a
+CC BY 4.0 licence for the 7 stations. No data is redistributed in this repository.
+
+The work done before this repository is described in
+[docs/exploration.md](docs/exploration.md).
