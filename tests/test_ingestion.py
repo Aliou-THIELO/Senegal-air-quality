@@ -1,9 +1,17 @@
 from datetime import UTC, datetime
 
+import httpx
 import pandas as pd
 
-from senegal_air_quality.ingestion import merge_measures, resume_start, split_valid
+from senegal_air_quality.ingestion import (
+    ingest_station,
+    merge_measures,
+    resume_start,
+    split_valid,
+)
+from senegal_air_quality.openaq_client import make_client
 from senegal_air_quality.schemas import HourlyMeasure
+from senegal_air_quality.storage import read_table
 
 
 def _row(start, value):
@@ -62,3 +70,34 @@ def test_resume_start_is_the_last_stored_hour_of_that_station():
     assert resume_start(stored, "A", first_run) == datetime(2026, 12, 22, 5, tzinfo=UTC)
     assert resume_start(stored, "C", first_run) == first_run
     assert resume_start(None, "A", first_run) == first_run
+
+
+def test_ingesting_twice_resumes_and_creates_no_duplicates(tmp_path):
+    api_values = {0: 10.0, 1: 11.0, 2: None}
+    asked_from = []
+
+    def fake_api(request: httpx.Request) -> httpx.Response:
+        start = datetime.fromisoformat(request.url.params["datetime_from"])
+        asked_from.append(start.hour)
+        rows = [
+            _row(f"2026-12-22T{hour:02d}:00:00Z", value)
+            for hour, value in api_values.items()
+            if hour >= start.hour
+        ]
+        return httpx.Response(200, json={"results": rows})
+
+    client = make_client("fake-key", transport=httpx.MockTransport(fake_api))
+    first_run = datetime(2026, 12, 22, tzinfo=UTC)
+    end = datetime(2026, 12, 23, tzinfo=UTC)
+
+    counts = ingest_station(client, tmp_path, "A", 42, first_run, end)
+    api_values[3] = 13.0
+    ingest_station(client, tmp_path, "A", 42, first_run, end)
+
+    assert counts == {"received": 3, "valid": 2, "rejected": 1}
+    assert asked_from == [0, 1]
+    measures = read_table(tmp_path, "measures")
+    assert measures["datetime_utc"].dt.hour.tolist() == [0, 1, 3]
+    rejects = read_table(tmp_path, "rejects")
+    assert len(rejects) == 1
+    assert "pm25" in rejects["reason"].iloc[0]
