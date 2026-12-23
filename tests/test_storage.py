@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -36,3 +38,17 @@ def test_read_missing_table_raises_clear_error(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         read_table(root=tmp_path, name="does_not_exist")
+
+
+def test_failed_write_keeps_the_previous_table(tmp_path, monkeypatch):
+    write_table(pd.DataFrame({"pm25": [1.0]}), root=tmp_path, name="measures")
+
+    def broken_write(self, path, **kwargs):
+        Path(path).write_bytes(b"half a file")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", broken_write)
+    with pytest.raises(OSError, match="disk full"):
+        write_table(pd.DataFrame({"pm25": [2.0]}), root=tmp_path, name="measures")
+
+    assert read_table(root=tmp_path, name="measures")["pm25"].tolist() == [1.0]
