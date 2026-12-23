@@ -1,5 +1,7 @@
 # senegal-air-quality
 
+[![CI](https://github.com/Aliou-THIELO/Senegal-air-quality/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aliou-THIELO/Senegal-air-quality/actions/workflows/ci.yml)
+
 > *Résumé : collecte, contrôle qualité et prévision (1, 3 et 6 h) du PM2.5 à partir de
 > 7 capteurs bas coût OpenAQ au Sénégal. La collecte est terminée (v0.1) : elle est
 > validée, testée et peut être relancée sans créer de doublon. La prévision est la
@@ -28,6 +30,18 @@ flowchart LR
 - **Raw values are never modified:** cleaned and filled values are in separate columns.
 - **Silent sensors are reported:** a `STALE` line is printed after 24 hours without a
   valid measure.
+
+## Run it
+
+You need Docker and an [OpenAQ API key](https://docs.openaq.org/using-the-api/api-key).
+
+```bash
+cp .env.example .env      # then put your key in .env
+docker compose run --rm ingest
+```
+
+Data is written to `data/`, which is git-ignored. Exit code: 0 success, 1 at least one
+station failed, 2 missing API key.
 
 ## Results of the first real run
 
@@ -65,18 +79,6 @@ What the data shows:
 - Exact zeros are treated as missing (suspected sensor faults).
 - Gaps of at most 3 hours are filled from past values only, never by interpolation, so
   that no future information leaks into the forecast.
-
-## Run it
-
-You need Docker and an [OpenAQ API key](https://docs.openaq.org/using-the-api/api-key).
-
-```bash
-cp .env.example .env      # then put your key in .env
-docker compose run --rm ingest
-```
-
-Data is written to `data/`, which is git-ignored. Exit code: 0 success, 1 at least one
-station failed, 2 missing API key.
 
 ## Development
 
