@@ -1,7 +1,7 @@
 """Turn raw OpenAQ rows into validated measures. Invalid rows are kept with a reason."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -12,6 +12,7 @@ from senegal_air_quality.openaq_client import fetch_hours
 from senegal_air_quality.schemas import HourlyMeasure
 from senegal_air_quality.storage import read_table, write_table
 
+LOOK_BACK = timedelta(hours=48)
 KEY = ["station", "datetime_utc"]
 COLUMN_TYPES = {
     "station": "str",
@@ -59,11 +60,11 @@ def merge_measures(existing: pd.DataFrame | None, new: list[HourlyMeasure]) -> p
 
 
 def resume_start(existing: pd.DataFrame | None, station: str, first_run: datetime) -> datetime:
-    """Return the last stored hour of the station, or first_run if nothing is stored yet."""
+    """Return LOOK_BACK before the last stored hour, to catch hours published late."""
     if existing is None:
         return first_run
     last = existing.loc[existing["station"] == station, "datetime_utc"].max()
-    return first_run if pd.isna(last) else last.to_pydatetime()
+    return first_run if pd.isna(last) else max(first_run, last.to_pydatetime() - LOOK_BACK)
 
 
 def _read_or_none(root: str | Path, name: str) -> pd.DataFrame | None:
@@ -97,7 +98,7 @@ def ingest_station(
     first_run: datetime,
     end: datetime,
 ) -> dict[str, int]:
-    """Fetch, validate and store one station from its last stored hour. Safe to rerun."""
+    """Fetch, validate and store one station from resume_start. Safe to rerun."""
     stored = _read_or_none(root, "measures")
     start = resume_start(stored, station, first_run)
     rows = fetch_hours(client, sensor_id, start, end)
