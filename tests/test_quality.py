@@ -15,16 +15,6 @@ def test_values_above_500_are_masked_but_raw_is_kept():
     assert math.isnan(result["pm25_clean"].iloc[2])
 
 
-def test_exact_zeros_become_missing_but_small_values_are_kept():
-    df = pd.DataFrame({"pm25": [0.0, 0.1, 8.0]})
-
-    result = apply_quality_rules(df)
-
-    assert math.isnan(result["pm25_clean"].iloc[0])
-    assert result["pm25_clean"].iloc[1:].tolist() == [0.1, 8.0]
-    assert result["pm25"].iloc[0] == 0.0
-
-
 def _station(name, values):
     hours = pd.date_range("2026-12-01", periods=len(values), freq="h", tz="UTC")
     return pd.DataFrame({"station": name, "datetime_utc": hours, "pm25": values})
@@ -81,9 +71,34 @@ def test_quality_report_counts_per_station():
         "hours": 9,
         "measured": 5,
         "zeros": 1,
+        "zeros_masked": 0,
         "above_max": 1,
-        "filled": 2,
+        "filled": 1,
         "still_missing": 4,
     }
     assert report.loc["B", "measured"] == 2
     assert report.loc["B", "still_missing"] == 0
+
+
+def test_zeros_are_masked_only_from_24_in_a_row():
+    nan = float("nan")
+    df = pd.concat(
+        [
+            _station("23 zeros", [5.0] + [0.0] * 23 + [6.0]),
+            _station("24 zeros", [5.0] + [0.0] * 24 + [6.0]),
+            _station("24 zeros with a missing hour", [0.0] * 12 + [nan] + [0.0] * 12),
+            _station("other station", [0.0] * 12),
+        ],
+        ignore_index=True,
+    )
+
+    result = apply_quality_rules(df)
+    kept_zeros = result["pm25_clean"].eq(0).groupby(result["station"]).sum()
+
+    assert kept_zeros.to_dict() == {
+        "23 zeros": 23,
+        "24 zeros": 0,
+        "24 zeros with a missing hour": 0,
+        "other station": 12,
+    }
+    assert result["pm25"].eq(0).sum() == 23 + 24 + 24 + 12

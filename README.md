@@ -52,15 +52,15 @@ History from November 2025 to 23 December 2026, 7 stations:
 
 Quality report on the stored data (last hour: 2026-12-23 13:00 UTC):
 
-| Station | Hours | Measured | Exact zeros | Above 500 | Filled | Usable |
-|---|---:|---:|---:|---:|---:|---:|
-| Hôpital de la paix de Ziguinchor | 9,793 | 9,580 | 8 | 6 | 39 | 98.1 % |
-| Thiès, Lycée Malick sy | 8,932 | 8,766 | 280 | 0 | 150 | 96.7 % |
-| Lycée Ahoune Sane de Bignona | 8,428 | 8,278 | 463 | 2 | 240 | 95.6 % |
-| Université Amadou Mahtar Mbow (UAM) | 9,577 | 9,040 | 51 | 28 | 61 | 94.2 % |
-| Hôpital Youssou Mbarguane de Rufisque | 8,931 | 8,889 | 717 | 0 | 47 | 92.0 % |
-| Cem Boucotte Sud de Ziguinchor | 9,793 | 9,342 | 638 | 4 | 71 | 89.6 % |
-| Lycée Djignabo de Ziguinchor | 9,793 | 9,537 | 2,540 | 0 | 31 | 71.8 % |
+| Station | Hours | Measured | Exact zeros | Zeros masked | Above 500 | Filled | Usable |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Lycée Ahoune Sane de Bignona | 8,428 | 8,278 | 463 | 0 | 2 | 31 | 98.6 % |
+| Thiès, Lycée Malick sy | 8,932 | 8,766 | 280 | 0 | 0 | 19 | 98.4 % |
+| Hôpital de la paix de Ziguinchor | 9,793 | 9,580 | 8 | 0 | 6 | 31 | 98.1 % |
+| Université Amadou Mahtar Mbow (UAM) | 9,577 | 9,040 | 51 | 0 | 28 | 38 | 94.5 % |
+| Hôpital Youssou Mbarguane de Rufisque | 8,931 | 8,889 | 717 | 618 | 0 | 12 | 92.7 % |
+| Cem Boucotte Sud de Ziguinchor | 9,793 | 9,342 | 638 | 578 | 4 | 48 | 89.9 % |
+| Lycée Djignabo de Ziguinchor | 9,793 | 9,537 | 2,540 | 2,408 | 0 | 22 | 73.0 % |
 
 *Hours* counts from the first to the last valid measure of each station. *Usable* is the
 share of these hours with a value after cleaning and filling.
@@ -70,13 +70,16 @@ What the data shows:
 - **Lycée Djignabo** returned only exact zeros in June and July 2026, while Hôpital de la
   paix, less than 1 km away, had one zero over the same two months. This points to a
   sensor fault.
+- **Boucotte Sud and Rufisque** also returned only exact zeros for almost four weeks. These
+  two blocks and the one at Djignabo all ended on 20 or 21 August 2026. The cause is unknown.
 - **Bignona** has sent no PM2.5 since 27 October 2026, although its other sensors still
   report. Its usable share stops at that date.
 
 ## Quality rules
 
 - Values above 500 µg/m³ are masked.
-- Exact zeros are treated as missing (suspected sensor faults).
+- Exact zeros are masked only in runs of at least 24 zeros without any other measured value
+  in between (suspected sensor faults). Shorter runs are kept as real low values.
 - Gaps of at most 3 hours are filled from past values only, never by interpolation, so
   that no future information leaks into the forecast.
 
@@ -96,9 +99,8 @@ need neither network nor key.
 ## Limits
 
 - Low-cost sensors, not validated against reference instruments.
-- Outside Lycée Djignabo, exact zeros are concentrated in July and August. Some may be
-  real low values of the rainy season, so masking them could bias this period upward. Not
-  checked yet.
+- Short runs of exact zeros are kept because, at the four stations without long blocks, the
+  values around them are 0.1 to 0.3 µg/m³. No reference instrument confirms this choice.
 - 4 of the 7 stations are in the south (3 in Ziguinchor within 1.5 km of each other).
   Central Dakar is not covered.
 - About one year of data: one dry season and one rainy season.
