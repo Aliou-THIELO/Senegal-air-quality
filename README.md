@@ -10,7 +10,8 @@
 Collection, quality control and short-term forecasting (1 h, 3 h, 6 h) of PM2.5 from
 low-cost OpenAQ stations in Senegal.
 
-**Status:** ingestion and quality control are done (v0.1). Forecasting comes next.
+**Status:** ingestion and quality control are done (v0.1). Two baselines are scored; the
+model comes next.
 
 ## What works today
 
@@ -84,8 +85,26 @@ What the data shows:
 - Values above 500 µg/m³ are masked.
 - Exact zeros are masked only in runs of at least 24 zeros without any other measured value
   in between (suspected sensor faults). Shorter runs are kept.
-- Gaps of at most 3 hours are filled from past values only, never by interpolation, so
-  that no future information leaks into the forecast.
+- Gaps of at most 3 hours are filled from past values only, for the quality report. Forecasts
+  do not use these filled values: whether a gap is short is only known once it is over.
+
+## Baseline scores to beat
+
+MAE in µg/m³, October 2026 (validation), 6 stations:
+
+| Forecast | 1 h | 3 h | 6 h |
+|---|---:|---:|---:|
+| Persistence: same value as now | **6.05** | **10.24** | 12.47 |
+| Hour-of-day profile: usual value at that hour | 12.01 | 12.02 | **12.03** |
+
+- Both forecasts are scored on the same hours. The profile is computed on data before
+  October. It is about 8 µg/m³ too low on average.
+- Bignona is scored apart, because its sensor was failing in October.
+- One month of validation is short. Data from 1 November 2026 is kept for the final test and
+  has not been scored yet.
+
+After an ingestion and the installation below, `python -m senegal_air_quality.evaluate`
+prints the full table, with RMSE and bias.
 
 ## Development
 
