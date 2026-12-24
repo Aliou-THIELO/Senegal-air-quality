@@ -72,6 +72,10 @@ What the data shows:
   sensor fault.
 - **Boucotte Sud and Rufisque** also returned only exact zeros for almost four weeks. These
   two blocks and the one at Djignabo all ended on 20 or 21 August 2026. The cause is unknown.
+- **Sensors probably drift down before they fail.** Compared with Hôpital de la paix over the
+  same hours, the monthly median of Boucotte Sud fell from 0.84-0.95 times (November to
+  February) to 0.32 times in July 2026, then returned to 0.82 or more after the outage.
+  Bignona fell to 0.08 times in August and never fully recovered.
 - **Bignona** has sent no PM2.5 since 27 October 2026, although its other sensors still
   report. Its usable share stops at that date.
 
@@ -79,7 +83,7 @@ What the data shows:
 
 - Values above 500 µg/m³ are masked.
 - Exact zeros are masked only in runs of at least 24 zeros without any other measured value
-  in between (suspected sensor faults). Shorter runs are kept as real low values.
+  in between (suspected sensor faults). Shorter runs are kept.
 - Gaps of at most 3 hours are filled from past values only, never by interpolation, so
   that no future information leaks into the forecast.
 
@@ -100,7 +104,8 @@ need neither network nor key.
 
 - Low-cost sensors, not validated against reference instruments.
 - Short runs of exact zeros are kept because, at the four stations without long blocks, the
-  values around them are 0.1 to 0.3 µg/m³. No reference instrument confirms this choice.
+  values around them are 0.1 to 0.3 µg/m³. At Bignona they may come from the drift instead.
+- Drifting values are not corrected: there is no reference instrument to correct them with.
 - 4 of the 7 stations are in the south (3 in Ziguinchor within 1.5 km of each other).
   Central Dakar is not covered.
 - About one year of data: one dry season and one rainy season.
